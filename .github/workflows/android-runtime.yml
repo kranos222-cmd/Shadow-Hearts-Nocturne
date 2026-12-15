@@ -81,9 +81,9 @@ jobs:
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
           cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" apk-work/lib/arm64-v8a/
           cat > apk-work/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe7">
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe8">
             <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
-            <application android:label="Nocturne Probe 7" android:extractNativeLibs="true">
+            <application android:label="Nocturne Probe 8" android:extractNativeLibs="true">
               <activity android:name=".GraphicsActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".ProbeActivity" android:exported="true">
                 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -92,7 +92,7 @@ jobs:
           </manifest>
           EOF
           cat > apk-work/ProbeActivity.java <<'EOF'
-          package org.nocturne.android.probe4;
+          package org.nocturne.android.probe8;
           import android.app.Activity;
           import android.os.Bundle;
           import android.widget.TextView;
@@ -143,7 +143,7 @@ jobs:
           }
           EOF
           cat > apk-work/GraphicsActivity.java <<'EOF'
-          package org.nocturne.android.probe4;
+          package org.nocturne.android.probe8;
           public class GraphicsActivity extends org.libsdl.app.SDLActivity {
             @Override protected String getMainSharedObject() { return getApplicationInfo().nativeLibraryDir + "/libgraphics_probe.so"; }
             @Override protected String[] getLibraries() {
@@ -210,6 +210,8 @@ jobs:
           test -s apk-work/java-sources.txt
           printf "%s\\n" apk-work/ProbeActivity.java apk-work/GraphicsActivity.java >> apk-work/java-sources.txt
           javac -source 8 -target 8 -classpath "$JAR" -d apk-work/classes @apk-work/java-sources.txt
+          test -f apk-work/classes/org/nocturne/android/probe8/ProbeActivity.class
+          test -f apk-work/classes/org/nocturne/android/probe8/GraphicsActivity.class
           jar cf apk-work/probe-classes.jar -C apk-work/classes .
           "$BT/d8" --min-api 33 --lib "$JAR" --output apk-work/dex apk-work/probe-classes.jar
           "$BT/aapt2" link -I "$JAR" --manifest apk-work/AndroidManifest.xml -o apk-work/unsigned.apk
