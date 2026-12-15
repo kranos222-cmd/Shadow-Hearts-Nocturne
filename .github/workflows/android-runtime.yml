@@ -23,7 +23,7 @@ jobs:
         run: |
           git clone --depth 1 --branch release-2.32.10 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358'
-          cmake -S "$RUNNER_TEMP/SDL" -B "$RUNNER_TEMP/sdl-build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-34 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl-install" -DSDL_TEST=OFF
+          cmake -S "$RUNNER_TEMP/SDL" -B "$RUNNER_TEMP/sdl-build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-33 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl-install" -DSDL_TEST=OFF
           cmake --build "$RUNNER_TEMP/sdl-build" --parallel 2
           cmake --install "$RUNNER_TEMP/sdl-build"
       - name: Obtain Android wgpu-native
@@ -39,7 +39,7 @@ jobs:
           else
             git clone --depth 1 --branch v29.0.1.1 --recurse-submodules https://github.com/gfx-rs/wgpu-native.git "$RUNNER_TEMP/wgpu-src"
             rustup target add aarch64-linux-android
-            export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android34-clang"
+            export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang"
             export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
             cd "$RUNNER_TEMP/wgpu-src"
             cargo build --release --target aarch64-linux-android --no-default-features --features vulkan,wgsl
@@ -54,7 +54,7 @@ jobs:
           set -o pipefail
           mkdir -p android-logs
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358' 2>&1 | tee android-logs/sdk.log
-          cmake -S . -B build-android -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-34 -DCMAKE_BUILD_TYPE=Release -DSDL2_DIR="$RUNNER_TEMP/sdl-install/lib/cmake/SDL2" -DPS2_THIN_LTO=OFF -DPS2_WGPU_DIR="$RUNNER_TEMP/wgpu-android" 2>&1 | tee android-logs/configure.log
+          cmake -S . -B build-android -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-33 -DCMAKE_BUILD_TYPE=Release -DSDL2_DIR="$RUNNER_TEMP/sdl-install/lib/cmake/SDL2" -DPS2_THIN_LTO=OFF -DPS2_WGPU_DIR="$RUNNER_TEMP/wgpu-android" 2>&1 | tee android-logs/configure.log
       - name: Compile core runtime
         shell: bash
         run: |
@@ -69,9 +69,11 @@ jobs:
           JAR="$ANDROID_HOME/platforms/android-35/android.jar"
           mkdir -p apk-work/classes apk-work/dex apk-work/lib/arm64-v8a
           cp build-android/libnfg_ps2.so "$RUNNER_TEMP/sdl-install/lib/libSDL2.so" apk-work/lib/arm64-v8a/
+          NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" apk-work/lib/arm64-v8a/
           cat > apk-work/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe">
-            <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35"/>
+            <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
             <application android:label="Nocturne Native Probe" android:extractNativeLibs="true">
               <activity android:name=".ProbeActivity" android:exported="true">
                 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -108,7 +110,9 @@ jobs:
           "$BT/zipalign" -f 4 apk-work/unsigned.apk apk-work/aligned.apk
           keytool -genkeypair -keystore apk-work/probe.jks -storepass android -keypass android -alias probe -keyalg RSA -keysize 2048 -validity 365 -dname "CN=Nocturne Development Probe"
           "$BT/apksigner" sign --ks apk-work/probe.jks --ks-pass pass:android --key-pass pass:android --out apk-work/nocturne-native-probe.apk apk-work/aligned.apk
-          "$BT/apksigner" verify apk-work/nocturne-native-probe.apk
+          "$BT/apksigner" verify --verbose apk-work/nocturne-native-probe.apk
+          "$BT/aapt2" dump badging apk-work/nocturne-native-probe.apk
+          unzip -t apk-work/nocturne-native-probe.apk
       - name: Upload Android smoke-test APK
         uses: actions/upload-artifact@v4
         with:
