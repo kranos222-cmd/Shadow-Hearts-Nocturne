@@ -81,9 +81,9 @@ jobs:
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
           cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" apk-work/lib/arm64-v8a/
           cat > apk-work/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe6">
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe7">
             <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
-            <application android:label="Nocturne Probe 6" android:extractNativeLibs="true">
+            <application android:label="Nocturne Probe 7" android:extractNativeLibs="true">
               <activity android:name=".GraphicsActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".ProbeActivity" android:exported="true">
                 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -123,12 +123,17 @@ jobs:
                   }
                 });
               }
-              if (android.os.Build.VERSION.SDK_INT >= 30) {
-                android.app.ActivityManager am = (android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);
-                for (android.app.ApplicationExitInfo info : am.getHistoricalProcessExitReasons(null, 0, 1)) {
-                  view.append("\nLast exit: " + info.getReason() + " / " + info.getDescription());
-                }
-              }
+              android.widget.Button report = new android.widget.Button(this);
+              report.setText("Read last crash");
+              layout.addView(report);
+              report.setOnClickListener(v -> {
+                try {
+                  android.app.ActivityManager am = (android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);
+                  for (android.app.ApplicationExitInfo info : am.getHistoricalProcessExitReasons(null, 0, 5)) {
+                    view.append("\nLast exit: " + info.getReason() + " / " + info.getDescription());
+                  }
+                } catch (Throwable error) { view.append("\nReport unavailable: " + error); }
+              });
               android.widget.Button graphics = new android.widget.Button(this);
               graphics.setText("Test Vulkan surface");
               layout.addView(graphics);
