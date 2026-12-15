@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/android-runtime.yml'
       - 'runtime/**'
+      - 'host/**'
       - 'recomp/**'
       - 'CMakeLists.txt'
 permissions:
@@ -13,7 +14,7 @@ permissions:
 jobs:
   runtime:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,13 +26,35 @@ jobs:
           cmake -S "$RUNNER_TEMP/SDL" -B "$RUNNER_TEMP/sdl-build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-34 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl-install" -DSDL_TEST=OFF
           cmake --build "$RUNNER_TEMP/sdl-build" --parallel 2
           cmake --install "$RUNNER_TEMP/sdl-build"
+      - name: Obtain Android wgpu-native
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/wgpu-android"
+          curl -fsSL https://api.github.com/repos/gfx-rs/wgpu-native/releases/tags/v29.0.1.1 -o "$RUNNER_TEMP/wgpu-release.json"
+          asset=$(jq -r '[.assets[] | select(.name | test("android.*(aarch64|arm64).*release.*zip"; "i"))][0].browser_download_url // empty' "$RUNNER_TEMP/wgpu-release.json")
+          if [ -n "$asset" ]; then
+            curl -fL --retry 3 "$asset" -o "$RUNNER_TEMP/wgpu.zip"
+            unzip -q "$RUNNER_TEMP/wgpu.zip" -d "$RUNNER_TEMP/wgpu-android"
+          else
+            git clone --depth 1 --branch v29.0.1.1 --recurse-submodules https://github.com/gfx-rs/wgpu-native.git "$RUNNER_TEMP/wgpu-src"
+            rustup target add aarch64-linux-android
+            export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android34-clang"
+            export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
+            cd "$RUNNER_TEMP/wgpu-src"
+            cargo build --release --target aarch64-linux-android --no-default-features --features vulkan,wgsl
+            mkdir -p "$RUNNER_TEMP/wgpu-android/lib" "$RUNNER_TEMP/wgpu-android/include/webgpu"
+            cp target/aarch64-linux-android/release/libwgpu_native.a "$RUNNER_TEMP/wgpu-android/lib/"
+            cp ffi/wgpu.h ffi/webgpu-headers/webgpu.h "$RUNNER_TEMP/wgpu-android/include/webgpu/"
+          fi
+          test -f "$RUNNER_TEMP/wgpu-android/lib/libwgpu_native.a"
       - name: Configure Android ARM64
         shell: bash
         run: |
           set -o pipefail
           mkdir -p android-logs
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358' 2>&1 | tee android-logs/sdk.log
-          cmake -S . -B build-android -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-34 -DCMAKE_BUILD_TYPE=Release -DSDL2_DIR="$RUNNER_TEMP/sdl-install/lib/cmake/SDL2" -DPS2_THIN_LTO=OFF -DPS2_WGPU_DIR="$RUNNER_TEMP/no-wgpu" 2>&1 | tee android-logs/configure.log
+          cmake -S . -B build-android -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-34 -DCMAKE_BUILD_TYPE=Release -DSDL2_DIR="$RUNNER_TEMP/sdl-install/lib/cmake/SDL2" -DPS2_THIN_LTO=OFF -DPS2_WGPU_DIR="$RUNNER_TEMP/wgpu-android" 2>&1 | tee android-logs/configure.log
       - name: Compile core runtime
         shell: bash
         run: |
