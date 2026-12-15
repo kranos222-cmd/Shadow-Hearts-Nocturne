@@ -1004,7 +1004,17 @@ if(NOT EMSCRIPTEN)
             set(NOCTURNE_FMV_PLAYER_SRC host/fmv_player_stub.cpp)
         endif()
 
-        add_executable(nfg_ps2
+        if(ANDROID)
+            set(NOCTURNE_HOST_KIND SHARED)
+            set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+            set_property(TARGET ps2runtime PROPERTY POSITION_INDEPENDENT_CODE ON)
+            if(TARGET nocturne_lua54)
+                set_property(TARGET nocturne_lua54 PROPERTY POSITION_INDEPENDENT_CODE ON)
+            endif()
+        else()
+            set(NOCTURNE_HOST_KIND)
+        endif()
+        set(NOCTURNE_HOST_SOURCES
             host/main.cpp
             host/crash.cpp
             host/window.cpp
@@ -1021,6 +1031,12 @@ if(NOT EMSCRIPTEN)
             host/ui_draw.cpp
             host/debug_hud.cpp
             ${NOCTURNE_FMV_PLAYER_SRC})
+        if(ANDROID)
+            add_library(nfg_ps2 SHARED ${NOCTURNE_HOST_SOURCES})
+            target_compile_definitions(nfg_ps2 PRIVATE main=SDL_main)
+        else()
+            add_executable(nfg_ps2 ${NOCTURNE_HOST_SOURCES})
+        endif()
         target_compile_definitions(nfg_ps2 PRIVATE PS2_WINDOW PS2_DYNAMIC_GAME_DLL=1)
         target_link_libraries(nfg_ps2 PRIVATE ps2runtime SDL2::SDL2)
         if(TARGET nocturne_lua54)
