@@ -113,9 +113,9 @@ jobs:
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
           cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" apk-work/lib/arm64-v8a/
           cat > apk-work/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe14">
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe15">
             <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
-            <application android:label="Nocturne Probe 14" android:extractNativeLibs="true">
+            <application android:label="Nocturne Probe 15" android:extractNativeLibs="true">
               <activity android:name=".EngineActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".GraphicsActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".ProbeActivity" android:exported="true">
@@ -125,12 +125,63 @@ jobs:
           </manifest>
           EOF
           cat > apk-work/ProbeActivity.java <<'EOF'
-          package org.nocturne.android.probe14;
+          package org.nocturne.android.probe15;
           import android.app.Activity;
           import android.os.Bundle;
           import android.widget.TextView;
           public class ProbeActivity extends Activity {
             private TextView discStatus;
+            private byte[] readAt(java.io.FileInputStream in,long offset,int size) throws Exception {
+              byte[] data=new byte[size]; java.nio.ByteBuffer buf=java.nio.ByteBuffer.wrap(data);
+              while(buf.hasRemaining()){int n=in.getChannel().read(buf,offset+buf.position());if(n<=0)throw new java.io.EOFException();}
+              return data;
+            }
+            private long le(byte[] b,int p){return ((long)b[p]&255)|(((long)b[p+1]&255)<<8)|(((long)b[p+2]&255)<<16)|(((long)b[p+3]&255)<<24);}
+            private long[] locate(byte[] root,String name) throws Exception {
+              for(int i=0;i<root.length;){
+                int len=root[i]&255;if(len==0){i=(i/2048+1)*2048;continue;}
+                if(len<34||i+len>root.length)throw new java.io.IOException("Invalid ISO directory");
+                int n=root[i+32]&255;if(33+n<=len){
+                  String s=new String(root,i+33,n,java.nio.charset.StandardCharsets.US_ASCII).split(";")[0];
+                  if(s.equalsIgnoreCase(name))return new long[]{le(root,i+2)*2048,le(root,i+10)};
+                }i+=len;
+              }throw new java.io.IOException("Missing "+name);
+            }
+            private String translateDisc() throws Exception {
+              String uri=getSharedPreferences("discs",0).getString("uri101","");
+              if(uri.isEmpty())throw new java.io.IOException("Select Covenant disc 1 first");
+              java.io.File work=new java.io.File(getFilesDir(),"covenant");work.mkdirs();
+              java.io.File elf=new java.io.File(work,"boot.elf");
+              String boot;
+              try(android.os.ParcelFileDescriptor fd=getContentResolver().openFileDescriptor(android.net.Uri.parse(uri),"r");
+                  java.io.FileInputStream in=new java.io.FileInputStream(fd.getFileDescriptor())){
+                byte[] pvd=readAt(in,16L*2048,2048);
+                if(!new String(pvd,1,5,java.nio.charset.StandardCharsets.US_ASCII).equals("CD001"))throw new java.io.IOException("Not ISO9660");
+                long size=le(pvd,166);if(size<=0||size>16777216)throw new java.io.IOException("Invalid root size");
+                byte[] root=readAt(in,le(pvd,158)*2048,(int)size);
+                long[] cnf=locate(root,"SYSTEM.CNF");if(cnf[1]>65536)throw new java.io.IOException("Invalid SYSTEM.CNF");
+                String config=new String(readAt(in,cnf[0],(int)cnf[1]),java.nio.charset.StandardCharsets.US_ASCII);
+                java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?im)^\\s*BOOT2\\s*=\\s*cdrom0:[\\\\/]*([A-Za-z0-9_.-]+)").matcher(config);
+                if(!m.find())throw new java.io.IOException("BOOT2 not found");
+                boot=m.group(1);long[] entry=locate(root,boot);
+                if(entry[1]<4||entry[1]>134217728)throw new java.io.IOException("Invalid ELF size");
+                byte[] magic=readAt(in,entry[0],4);if(magic[0]!=127||magic[1]!=69||magic[2]!=76||magic[3]!=70)throw new java.io.IOException("Boot file is not ELF");
+                try(java.io.FileOutputStream out=new java.io.FileOutputStream(elf)){
+                  for(long pos=0;pos<entry[1];){int n=(int)Math.min(1048576,entry[1]-pos);out.write(readAt(in,entry[0]+pos,n));pos+=n;}
+                }
+              }
+              java.io.File generated=new java.io.File(work,"generated");generated.mkdirs();
+              java.io.File entries=new java.io.File(work,"entries.txt");entries.createNewFile();
+              java.io.File log=new java.io.File(work,"translate.log");
+              String dir=getApplicationInfo().nativeLibraryDir;
+              ProcessBuilder pb=new ProcessBuilder(dir+"/libeerecomp.so",elf.getAbsolutePath(),"--entries",entries.getAbsolutePath(),"--out",generated.getAbsolutePath());
+              pb.directory(work);pb.environment().put("LD_LIBRARY_PATH",dir);pb.redirectErrorStream(true);pb.redirectOutput(log);
+              Process proc=pb.start();boolean done=proc.waitFor(300,java.util.concurrent.TimeUnit.SECONDS);if(!done)proc.destroyForcibly();
+              String output="Boot: "+boot+"\nELF bytes: "+elf.length()+"\nTranslator: "+(done?proc.exitValue():"timeout")+"\nGenerated files: "+(generated.list()==null?0:generated.list().length)+"\n";
+              try(java.io.RandomAccessFile tail=new java.io.RandomAccessFile(log,"r")){tail.seek(Math.max(0,tail.length()-3000));byte[] bytes=new byte[(int)(tail.length()-tail.getFilePointer())];tail.readFully(bytes);output+=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);}
+              return output;
+            }
+
             private void pickDisc(int code) {
               android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
               intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
@@ -246,6 +297,19 @@ jobs:
                 String saved=getSharedPreferences("discs",0).getString("name"+code,"");
                 if(!saved.isEmpty())discStatus.append("\nSaved disc "+i+": "+saved);
               }
+              android.widget.Button translate=new android.widget.Button(this);
+              translate.setText("Translate Covenant disc 1");
+              layout.addView(translate);
+              translate.setOnClickListener(v -> {
+                translate.setEnabled(false);
+                discStatus.append("\nTranslating; keep app open...");
+                new Thread(() -> {
+                  String result;
+                  try{result=translateDisc();}catch(Exception e){result=e.toString();}
+                  final String message=result;
+                  runOnUiThread(() -> {translate.setEnabled(true);new android.app.AlertDialog.Builder(this).setTitle("Covenant translation").setMessage(message).setPositiveButton("OK",null).show();});
+                }).start();
+              });
               android.widget.ScrollView scroll=new android.widget.ScrollView(this);
               scroll.addView(layout);
               setContentView(scroll);
@@ -253,7 +317,7 @@ jobs:
           }
           EOF
           cat > apk-work/EngineActivity.java <<'EOF'
-          package org.nocturne.android.probe14;
+          package org.nocturne.android.probe15;
           public class EngineActivity extends org.libsdl.app.SDLActivity {
             @Override protected String getMainSharedObject() { return getApplicationInfo().nativeLibraryDir + "/libengine_probe.so"; }
             @Override protected String[] getLibraries() { return new String[]{"c++_shared","SDL2","engine_probe"}; }
@@ -297,7 +361,7 @@ jobs:
           EOF
           "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++" -std=c++17 -shared -fPIC apk-work/engine.cpp -I"$RUNNER_TEMP/sdl-install/include/SDL2" -L"$RUNNER_TEMP/sdl-install/lib" -lSDL2 -ldl -o apk-work/lib/arm64-v8a/libengine_probe.so
           cat > apk-work/GraphicsActivity.java <<'EOF'
-          package org.nocturne.android.probe14;
+          package org.nocturne.android.probe15;
           public class GraphicsActivity extends org.libsdl.app.SDLActivity {
             @Override protected String getMainSharedObject() { return getApplicationInfo().nativeLibraryDir + "/libgraphics_probe.so"; }
             @Override protected String[] getLibraries() {
@@ -378,8 +442,8 @@ jobs:
           test -s apk-work/java-sources.txt
           printf "%s\\n" apk-work/ProbeActivity.java apk-work/GraphicsActivity.java apk-work/EngineActivity.java >> apk-work/java-sources.txt
           javac -source 8 -target 8 -classpath "$JAR" -d apk-work/classes @apk-work/java-sources.txt
-          test -f apk-work/classes/org/nocturne/android/probe14/ProbeActivity.class
-          test -f apk-work/classes/org/nocturne/android/probe14/GraphicsActivity.class
+          test -f apk-work/classes/org/nocturne/android/probe15/ProbeActivity.class
+          test -f apk-work/classes/org/nocturne/android/probe15/GraphicsActivity.class
           jar cf apk-work/probe-classes.jar -C apk-work/classes .
           "$BT/d8" --min-api 33 --lib "$JAR" --output apk-work/dex apk-work/probe-classes.jar
           "$BT/aapt2" link -I "$JAR" --manifest apk-work/AndroidManifest.xml -o apk-work/unsigned.apk
