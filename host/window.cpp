@@ -513,6 +513,13 @@ bool attach_gpu() {
     target.width = static_cast<std::uint32_t>(w);
     target.height = static_cast<std::uint32_t>(h);
     switch (info.subsystem) {
+#if defined(__ANDROID__) && defined(SDL_VIDEO_DRIVER_ANDROID)
+    case SDL_SYSWM_ANDROID:
+        target.kind = ps2::WindowTarget::Android;
+        target.surface = info.info.android.window;
+        if (!target.surface) return false;
+        break;
+#endif
 #if defined(__APPLE__) && defined(SDL_VIDEO_DRIVER_COCOA)
     case SDL_SYSWM_COCOA:
         g_metal_view = SDL_Metal_CreateView(g_window);
