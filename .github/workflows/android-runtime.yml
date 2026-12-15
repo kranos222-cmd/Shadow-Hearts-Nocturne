@@ -24,7 +24,7 @@ jobs:
           set -o pipefail
           mkdir -p android-logs
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358' 2>&1 | tee android-logs/sdk.log
-          cmake -S . -B build-android -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release -DPS2_THIN_LTO=OFF -DPS2_WGPU_DIR="$RUNNER_TEMP/no-wgpu" 2>&1 | tee android-logs/configure.log
+          cmake -S . -B build-android -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-34 -DCMAKE_BUILD_TYPE=Release -DPS2_THIN_LTO=OFF -DPS2_WGPU_DIR="$RUNNER_TEMP/no-wgpu" 2>&1 | tee android-logs/configure.log
       - name: Compile core runtime
         shell: bash
         run: |
