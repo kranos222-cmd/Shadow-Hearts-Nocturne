@@ -57,6 +57,17 @@ jobs:
             cp ffi/wgpu.h ffi/webgpu-headers/webgpu.h "$RUNNER_TEMP/wgpu-android/include/webgpu/"
           fi
           test -f "$RUNNER_TEMP/wgpu-android/lib/libwgpu_native.a"
+      - name: Export Android engine entry point
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("host/main.cpp")
+          s=p.read_text()
+          old="int main(int argc, char **argv) {"
+          assert s.count(old)==1
+          s=s.replace(old, "#ifdef __ANDROID__\nextern \"C\" __attribute__((visibility(\"default\"))) int nocturne_android_entry(int argc, char **argv) {\n#else\n"+old+"\n#endif")
+          p.write_text(s)
+          PY
       - name: Configure Android ARM64
         shell: bash
         run: |
@@ -69,6 +80,8 @@ jobs:
         run: |
           set -o pipefail
           cmake --build build-android --target ps2runtime nfg_ps2 --parallel 2 2>&1 | tee android-logs/build.log
+          "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D --defined-only build-android/libnfg_ps2.so | grep -E "SDL_main|nocturne_android_entry" | tee android-logs/entry-symbols.log
+          grep -q " T nocturne_android_entry$" android-logs/entry-symbols.log
       - name: Package native library smoke-test APK
         shell: bash
         run: |
@@ -81,9 +94,9 @@ jobs:
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
           cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" apk-work/lib/arm64-v8a/
           cat > apk-work/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe10">
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe11">
             <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
-            <application android:label="Nocturne Probe 10" android:extractNativeLibs="true">
+            <application android:label="Nocturne Probe 11" android:extractNativeLibs="true">
               <activity android:name=".EngineActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".GraphicsActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".ProbeActivity" android:exported="true">
@@ -93,7 +106,7 @@ jobs:
           </manifest>
           EOF
           cat > apk-work/ProbeActivity.java <<'EOF'
-          package org.nocturne.android.probe10;
+          package org.nocturne.android.probe11;
           import android.app.Activity;
           import android.os.Bundle;
           import android.widget.TextView;
@@ -148,7 +161,7 @@ jobs:
           }
           EOF
           cat > apk-work/EngineActivity.java <<'EOF'
-          package org.nocturne.android.probe10;
+          package org.nocturne.android.probe11;
           public class EngineActivity extends org.libsdl.app.SDLActivity {
             @Override protected String getMainSharedObject() { return getApplicationInfo().nativeLibraryDir + "/libengine_probe.so"; }
             @Override protected String[] getLibraries() { return new String[]{"c++_shared","SDL2","engine_probe"}; }
@@ -165,7 +178,7 @@ jobs:
             std::string result;
             if(!h)result=dlerror();
             else {
-              auto entry=reinterpret_cast<int(*)(int,char**)>(dlsym(h,"SDL_main"));
+              auto entry=reinterpret_cast<int(*)(int,char**)>(dlsym(h,"nocturne_android_entry"));
               if(!entry)result=dlerror();
               else {
                 FILE* out=tmpfile();
@@ -186,7 +199,7 @@ jobs:
           EOF
           "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++" -std=c++17 -shared -fPIC apk-work/engine.cpp -I"$RUNNER_TEMP/sdl-install/include/SDL2" -L"$RUNNER_TEMP/sdl-install/lib" -lSDL2 -ldl -o apk-work/lib/arm64-v8a/libengine_probe.so
           cat > apk-work/GraphicsActivity.java <<'EOF'
-          package org.nocturne.android.probe10;
+          package org.nocturne.android.probe11;
           public class GraphicsActivity extends org.libsdl.app.SDLActivity {
             @Override protected String getMainSharedObject() { return getApplicationInfo().nativeLibraryDir + "/libgraphics_probe.so"; }
             @Override protected String[] getLibraries() {
@@ -267,8 +280,8 @@ jobs:
           test -s apk-work/java-sources.txt
           printf "%s\\n" apk-work/ProbeActivity.java apk-work/GraphicsActivity.java apk-work/EngineActivity.java >> apk-work/java-sources.txt
           javac -source 8 -target 8 -classpath "$JAR" -d apk-work/classes @apk-work/java-sources.txt
-          test -f apk-work/classes/org/nocturne/android/probe10/ProbeActivity.class
-          test -f apk-work/classes/org/nocturne/android/probe10/GraphicsActivity.class
+          test -f apk-work/classes/org/nocturne/android/probe11/ProbeActivity.class
+          test -f apk-work/classes/org/nocturne/android/probe11/GraphicsActivity.class
           jar cf apk-work/probe-classes.jar -C apk-work/classes .
           "$BT/d8" --min-api 33 --lib "$JAR" --output apk-work/dex apk-work/probe-classes.jar
           "$BT/aapt2" link -I "$JAR" --manifest apk-work/AndroidManifest.xml -o apk-work/unsigned.apk
