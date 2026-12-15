@@ -33,6 +33,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/wgpu-android"
+          if curl -fL --retry 2 https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-android-aarch64-release.zip -o "$RUNNER_TEMP/wgpu.zip" && echo "721741f1b05a20c1738166bedf7a5efb2ba4b382da689526d3fc33de22bdd573  $RUNNER_TEMP/wgpu.zip" | sha256sum -c - && unzip -q "$RUNNER_TEMP/wgpu.zip" -d "$RUNNER_TEMP/wgpu-android" && test -f "$RUNNER_TEMP/wgpu-android/lib/libwgpu_native.a"; then
+            exit 0
+          fi
+          rm -rf "$RUNNER_TEMP/wgpu-android"
+          mkdir -p "$RUNNER_TEMP/wgpu-android"
           if ! curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/gfx-rs/wgpu-native/releases/tags/v29.0.1.1 -o "$RUNNER_TEMP/wgpu-release.json"; then
             echo '{"assets":[]}' > "$RUNNER_TEMP/wgpu-release.json"
           fi
@@ -76,9 +81,9 @@ jobs:
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
           cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" apk-work/lib/arm64-v8a/
           cat > apk-work/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe4">
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe5">
             <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
-            <application android:label="Nocturne Probe 4" android:extractNativeLibs="true">
+            <application android:label="Nocturne Probe 5" android:extractNativeLibs="true">
               <activity android:name=".GraphicsActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".ProbeActivity" android:exported="true">
                 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -196,8 +201,8 @@ jobs:
           jar cf apk-work/probe-classes.jar -C apk-work/classes .
           "$BT/d8" --min-api 33 --lib "$JAR" --output apk-work/dex apk-work/probe-classes.jar
           "$BT/aapt2" link -I "$JAR" --manifest apk-work/AndroidManifest.xml -o apk-work/unsigned.apk
-          (cd apk-work && zip -q -r unsigned.apk lib && cd dex && zip -q ../unsigned.apk classes.dex)
-          "$BT/zipalign" -f 4 apk-work/unsigned.apk apk-work/aligned.apk
+          (cd apk-work && zip -q -0 -r unsigned.apk lib && cd dex && zip -q ../unsigned.apk classes.dex)
+          "$BT/zipalign" -f -P 16 4 apk-work/unsigned.apk apk-work/aligned.apk
           keytool -genkeypair -keystore apk-work/probe.jks -storepass android -keypass android -alias probe -keyalg RSA -keysize 2048 -validity 365 -dname "CN=Nocturne Development Probe"
           "$BT/apksigner" sign --ks apk-work/probe.jks --ks-pass pass:android --key-pass pass:android --out apk-work/nocturne-native-probe.apk apk-work/aligned.apk
           "$BT/apksigner" verify --verbose apk-work/nocturne-native-probe.apk
