@@ -72,7 +72,7 @@ jobs:
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
           cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" apk-work/lib/arm64-v8a/
           cat > apk-work/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe">
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe2">
             <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
             <application android:label="Nocturne Native Probe" android:extractNativeLibs="true">
               <activity android:name=".ProbeActivity" android:exported="true">
@@ -82,7 +82,7 @@ jobs:
           </manifest>
           EOF
           cat > apk-work/ProbeActivity.java <<'EOF'
-          package org.nocturne.android.probe;
+          package org.nocturne.android.probe2;
           import android.app.Activity;
           import android.os.Bundle;
           import android.widget.TextView;
@@ -92,19 +92,33 @@ jobs:
               TextView view = new TextView(this);
               view.setPadding(32,64,32,32);
               view.setTextSize(20);
-              try {
-                System.loadLibrary("SDL2");
-                System.loadLibrary("nfg_ps2");
-                view.setText("Nocturne ARM64 probe: native libraries loaded successfully.\n\nGame execution and Vulkan presentation are not tested by this APK.");
-              } catch (Throwable error) {
-                view.setText("Native load failed:\n" + error.toString());
+              android.widget.LinearLayout layout = new android.widget.LinearLayout(this);
+              layout.setOrientation(1);
+              layout.addView(view);
+              android.content.SharedPreferences prefs = getSharedPreferences("probe", 0);
+              view.setText("Previous stage: " + prefs.getString("stage", "none") + "\nTap each test separately.");
+              for (String lib : new String[]{"c++_shared", "SDL2", "nfg_ps2"}) {
+                android.widget.Button button = new android.widget.Button(this);
+                button.setText("Load " + lib);
+                layout.addView(button);
+                button.setOnClickListener(v -> {
+                  prefs.edit().putString("stage", "Loading " + lib).commit();
+                  try {
+                    System.loadLibrary(lib);
+                    prefs.edit().putString("stage", "Loaded " + lib).commit();
+                    view.append("\nLoaded " + lib);
+                  } catch (Throwable error) {
+                    prefs.edit().putString("stage", error.toString()).commit();
+                    view.append("\n" + error.toString());
+                  }
+                });
               }
-              setContentView(view);
+              setContentView(layout);
             }
           }
           EOF
           javac -source 8 -target 8 -classpath "$JAR" -d apk-work/classes apk-work/ProbeActivity.java
-          "$BT/d8" --lib "$JAR" --output apk-work/dex apk-work/classes/org/nocturne/android/probe/ProbeActivity.class
+          "$BT/d8" --lib "$JAR" --output apk-work/dex apk-work/classes/org/nocturne/android/probe2/ProbeActivity.class
           "$BT/aapt2" link -I "$JAR" --manifest apk-work/AndroidManifest.xml -o apk-work/unsigned.apk
           (cd apk-work && zip -q -r unsigned.apk lib && cd dex && zip -q ../unsigned.apk classes.dex)
           "$BT/zipalign" -f 4 apk-work/unsigned.apk apk-work/aligned.apk
