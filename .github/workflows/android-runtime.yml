@@ -82,6 +82,22 @@ jobs:
           cmake --build build-android --target ps2runtime nfg_ps2 --parallel 2 2>&1 | tee android-logs/build.log
           "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D --defined-only build-android/libnfg_ps2.so | grep -E "SDL_main|nocturne_android_entry" | tee android-logs/entry-symbols.log
           grep -q " T nocturne_android_entry$" android-logs/entry-symbols.log
+      - name: Build Android native recompilation tools
+        run: |
+          cmake --build build-android --target eerecomp vurecomp --parallel 2
+          mkdir -p android-translators
+          for tool in eerecomp vurecomp; do
+            bin=$(find build-android -type f -name "$tool" -print -quit)
+            test -n "$bin"
+            cp "$bin" android-translators/
+            "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h "$bin" | grep AArch64
+          done
+      - name: Upload Android translators
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-native-translators
+          path: android-translators/
+          if-no-files-found: error
       - name: Package native library smoke-test APK
         shell: bash
         run: |
