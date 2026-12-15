@@ -106,13 +106,16 @@ jobs:
           BT="$ANDROID_HOME/build-tools/35.0.0"
           JAR="$ANDROID_HOME/platforms/android-35/android.jar"
           mkdir -p apk-work/classes apk-work/dex apk-work/lib/arm64-v8a
+          for tool in eerecomp vurecomp; do
+            cp "android-translators/$tool" "apk-work/lib/arm64-v8a/lib${tool}.so"
+          done
           cp build-android/libnfg_ps2.so "$RUNNER_TEMP/sdl-install/lib/libSDL2.so" apk-work/lib/arm64-v8a/
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
           cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" apk-work/lib/arm64-v8a/
           cat > apk-work/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe13">
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe14">
             <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
-            <application android:label="Nocturne Probe 13" android:extractNativeLibs="true">
+            <application android:label="Nocturne Probe 14" android:extractNativeLibs="true">
               <activity android:name=".EngineActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".GraphicsActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".ProbeActivity" android:exported="true">
@@ -122,7 +125,7 @@ jobs:
           </manifest>
           EOF
           cat > apk-work/ProbeActivity.java <<'EOF'
-          package org.nocturne.android.probe13;
+          package org.nocturne.android.probe14;
           import android.app.Activity;
           import android.os.Bundle;
           import android.widget.TextView;
@@ -196,6 +199,41 @@ jobs:
               engine.setText("Test Nocturne engine ABI");
               layout.addView(engine);
               engine.setOnClickListener(v -> startActivity(new android.content.Intent(this, EngineActivity.class)));
+              android.widget.Button translators=new android.widget.Button(this);
+              translators.setText("Test native recompilers");
+              layout.addView(translators);
+              translators.setOnClickListener(v -> {
+                translators.setEnabled(false);
+                new Thread(() -> {
+                  StringBuilder result=new StringBuilder();
+                  for(String tool:new String[]{"eerecomp","vurecomp"}){
+                    java.io.File log=new java.io.File(getCacheDir(),tool+".log");
+                    Process proc=null;
+                    try {
+                      String dir=getApplicationInfo().nativeLibraryDir;
+                      ProcessBuilder pb=new ProcessBuilder(dir+"/lib"+tool+".so","--help");
+                      pb.directory(getFilesDir());
+                      pb.environment().put("LD_LIBRARY_PATH",dir);
+                      pb.redirectErrorStream(true);
+                      pb.redirectOutput(log);
+                      proc=pb.start();
+                      boolean done=proc.waitFor(20,java.util.concurrent.TimeUnit.SECONDS);
+                      if(!done){proc.destroyForcibly();result.append(tool+": timed out\n");}
+                      else result.append(tool+": exit "+proc.exitValue()+"\n");
+                      try(java.io.FileInputStream in=new java.io.FileInputStream(log)){
+                        byte[] bytes=new byte[4096];int n=in.read(bytes);
+                        if(n>0)result.append(new String(bytes,0,n,java.nio.charset.StandardCharsets.UTF_8));
+                      }
+                    }catch(Exception e){result.append(tool+": "+e+"\n");}
+                    finally {if(proc!=null && proc.isAlive())proc.destroyForcibly();}
+                    result.append("\n");
+                  }
+                  runOnUiThread(() -> {
+                    translators.setEnabled(true);
+                    new android.app.AlertDialog.Builder(this).setTitle("Native recompiler test").setMessage(result.toString()).setPositiveButton("OK",null).show();
+                  });
+                }).start();
+              });
               discStatus=new TextView(this);
               discStatus.setText("Covenant disc selection (read-only test)");
               layout.addView(discStatus);
@@ -215,7 +253,7 @@ jobs:
           }
           EOF
           cat > apk-work/EngineActivity.java <<'EOF'
-          package org.nocturne.android.probe13;
+          package org.nocturne.android.probe14;
           public class EngineActivity extends org.libsdl.app.SDLActivity {
             @Override protected String getMainSharedObject() { return getApplicationInfo().nativeLibraryDir + "/libengine_probe.so"; }
             @Override protected String[] getLibraries() { return new String[]{"c++_shared","SDL2","engine_probe"}; }
@@ -259,7 +297,7 @@ jobs:
           EOF
           "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++" -std=c++17 -shared -fPIC apk-work/engine.cpp -I"$RUNNER_TEMP/sdl-install/include/SDL2" -L"$RUNNER_TEMP/sdl-install/lib" -lSDL2 -ldl -o apk-work/lib/arm64-v8a/libengine_probe.so
           cat > apk-work/GraphicsActivity.java <<'EOF'
-          package org.nocturne.android.probe13;
+          package org.nocturne.android.probe14;
           public class GraphicsActivity extends org.libsdl.app.SDLActivity {
             @Override protected String getMainSharedObject() { return getApplicationInfo().nativeLibraryDir + "/libgraphics_probe.so"; }
             @Override protected String[] getLibraries() {
@@ -340,8 +378,8 @@ jobs:
           test -s apk-work/java-sources.txt
           printf "%s\\n" apk-work/ProbeActivity.java apk-work/GraphicsActivity.java apk-work/EngineActivity.java >> apk-work/java-sources.txt
           javac -source 8 -target 8 -classpath "$JAR" -d apk-work/classes @apk-work/java-sources.txt
-          test -f apk-work/classes/org/nocturne/android/probe13/ProbeActivity.class
-          test -f apk-work/classes/org/nocturne/android/probe13/GraphicsActivity.class
+          test -f apk-work/classes/org/nocturne/android/probe14/ProbeActivity.class
+          test -f apk-work/classes/org/nocturne/android/probe14/GraphicsActivity.class
           jar cf apk-work/probe-classes.jar -C apk-work/classes .
           "$BT/d8" --min-api 33 --lib "$JAR" --output apk-work/dex apk-work/probe-classes.jar
           "$BT/aapt2" link -I "$JAR" --manifest apk-work/AndroidManifest.xml -o apk-work/unsigned.apk
