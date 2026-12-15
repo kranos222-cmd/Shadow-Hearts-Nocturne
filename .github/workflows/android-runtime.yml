@@ -60,6 +60,61 @@ jobs:
         run: |
           set -o pipefail
           cmake --build build-android --target ps2runtime nfg_ps2 --parallel 2 2>&1 | tee android-logs/build.log
+      - name: Package native library smoke-test APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          mkdir -p apk-work/classes apk-work/dex apk-work/lib/arm64-v8a
+          cp build-android/libnfg_ps2.so "$RUNNER_TEMP/sdl-install/lib/libSDL2.so" apk-work/lib/arm64-v8a/
+          cat > apk-work/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe">
+            <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35"/>
+            <application android:label="Nocturne Native Probe" android:extractNativeLibs="true">
+              <activity android:name=".ProbeActivity" android:exported="true">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > apk-work/ProbeActivity.java <<'EOF'
+          package org.nocturne.android.probe;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.widget.TextView;
+          public class ProbeActivity extends Activity {
+            @Override public void onCreate(Bundle state) {
+              super.onCreate(state);
+              TextView view = new TextView(this);
+              view.setPadding(32,64,32,32);
+              view.setTextSize(20);
+              try {
+                System.loadLibrary("SDL2");
+                System.loadLibrary("nfg_ps2");
+                view.setText("Nocturne ARM64 probe: native libraries loaded successfully.\n\nGame execution and Vulkan presentation are not tested by this APK.");
+              } catch (Throwable error) {
+                view.setText("Native load failed:\n" + error.toString());
+              }
+              setContentView(view);
+            }
+          }
+          EOF
+          javac -source 8 -target 8 -classpath "$JAR" -d apk-work/classes apk-work/ProbeActivity.java
+          "$BT/d8" --lib "$JAR" --output apk-work/dex apk-work/classes/org/nocturne/android/probe/ProbeActivity.class
+          "$BT/aapt2" link -I "$JAR" --manifest apk-work/AndroidManifest.xml -o apk-work/unsigned.apk
+          (cd apk-work && zip -q -r unsigned.apk lib && cd dex && zip -q ../unsigned.apk classes.dex)
+          "$BT/zipalign" -f 4 apk-work/unsigned.apk apk-work/aligned.apk
+          keytool -genkeypair -keystore apk-work/probe.jks -storepass android -keypass android -alias probe -keyalg RSA -keysize 2048 -validity 365 -dname "CN=Nocturne Development Probe"
+          "$BT/apksigner" sign --ks apk-work/probe.jks --ks-pass pass:android --key-pass pass:android --out apk-work/nocturne-native-probe.apk apk-work/aligned.apk
+          "$BT/apksigner" verify apk-work/nocturne-native-probe.apk
+      - name: Upload Android smoke-test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nocturne-native-probe-apk
+          path: apk-work/nocturne-native-probe.apk
+          if-no-files-found: error
       - name: Upload diagnostic logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -72,5 +127,5 @@ jobs:
           name: android-arm64-runtime
           path: |
             build-android/libps2runtime.a
-            build-android/nfg_ps2
+            build-android/libnfg_ps2.so
           if-no-files-found: error
