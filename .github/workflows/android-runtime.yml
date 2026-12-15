@@ -81,9 +81,10 @@ jobs:
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
           cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" apk-work/lib/arm64-v8a/
           cat > apk-work/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe9">
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe10">
             <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
-            <application android:label="Nocturne Probe 9" android:extractNativeLibs="true">
+            <application android:label="Nocturne Probe 10" android:extractNativeLibs="true">
+              <activity android:name=".EngineActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".GraphicsActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".ProbeActivity" android:exported="true">
                 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -92,7 +93,7 @@ jobs:
           </manifest>
           EOF
           cat > apk-work/ProbeActivity.java <<'EOF'
-          package org.nocturne.android.probe9;
+          package org.nocturne.android.probe10;
           import android.app.Activity;
           import android.os.Bundle;
           import android.widget.TextView;
@@ -138,12 +139,54 @@ jobs:
               graphics.setText("Test WebGPU rendering");
               layout.addView(graphics);
               graphics.setOnClickListener(v -> startActivity(new android.content.Intent(this, GraphicsActivity.class)));
+              android.widget.Button engine = new android.widget.Button(this);
+              engine.setText("Test Nocturne engine ABI");
+              layout.addView(engine);
+              engine.setOnClickListener(v -> startActivity(new android.content.Intent(this, EngineActivity.class)));
               setContentView(layout);
             }
           }
           EOF
+          cat > apk-work/EngineActivity.java <<'EOF'
+          package org.nocturne.android.probe10;
+          public class EngineActivity extends org.libsdl.app.SDLActivity {
+            @Override protected String getMainSharedObject() { return getApplicationInfo().nativeLibraryDir + "/libengine_probe.so"; }
+            @Override protected String[] getLibraries() { return new String[]{"c++_shared","SDL2","engine_probe"}; }
+          }
+          EOF
+          cat > apk-work/engine.cpp <<'EOF'
+          #include <SDL.h>
+          #include <dlfcn.h>
+          #include <unistd.h>
+          #include <cstdio>
+          #include <string>
+          extern "C" __attribute__((visibility("default"))) int SDL_main(int,char**) {
+            void* h=dlopen("libnfg_ps2.so",RTLD_NOW|RTLD_LOCAL);
+            std::string result;
+            if(!h)result=dlerror();
+            else {
+              auto entry=reinterpret_cast<int(*)(int,char**)>(dlsym(h,"SDL_main"));
+              if(!entry)result=dlerror();
+              else {
+                FILE* out=tmpfile();
+                if(!out)result="Cannot create diagnostic output";
+                else {
+                  fflush(stdout);int old=dup(STDOUT_FILENO);dup2(fileno(out),STDOUT_FILENO);
+                  char name[]="nfg_ps2",flag[]="--print-abi";char* args[]={name,flag,nullptr};
+                  int rc=entry(2,args);
+                  fflush(stdout);dup2(old,STDOUT_FILENO);close(old);rewind(out);
+                  char buf[512];while(fgets(buf,sizeof(buf),out))result+=buf;
+                  fclose(out);result="Engine returned "+std::to_string(rc)+"\\n"+result;
+                }
+              }
+            }
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION,"Nocturne engine ABI",result.c_str(),nullptr);
+            return 0;
+          }
+          EOF
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++" -std=c++17 -shared -fPIC apk-work/engine.cpp -I"$RUNNER_TEMP/sdl-install/include/SDL2" -L"$RUNNER_TEMP/sdl-install/lib" -lSDL2 -ldl -o apk-work/lib/arm64-v8a/libengine_probe.so
           cat > apk-work/GraphicsActivity.java <<'EOF'
-          package org.nocturne.android.probe9;
+          package org.nocturne.android.probe10;
           public class GraphicsActivity extends org.libsdl.app.SDLActivity {
             @Override protected String getMainSharedObject() { return getApplicationInfo().nativeLibraryDir + "/libgraphics_probe.so"; }
             @Override protected String[] getLibraries() {
@@ -222,10 +265,10 @@ jobs:
           "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++" -std=c++17 -shared -fPIC apk-work/graphics.cpp -I"$RUNNER_TEMP/sdl-install/include/SDL2" -L"$RUNNER_TEMP/sdl-install/lib" -lSDL2 -I"$RUNNER_TEMP/wgpu-android/include" "$RUNNER_TEMP/wgpu-android/lib/libwgpu_native.a" -lvulkan -landroid -llog -ldl -lm -o apk-work/lib/arm64-v8a/libgraphics_probe.so
           find "$RUNNER_TEMP/SDL/android-project/app/src/main/java/org/libsdl/app" -name '*.java' > apk-work/java-sources.txt
           test -s apk-work/java-sources.txt
-          printf "%s\\n" apk-work/ProbeActivity.java apk-work/GraphicsActivity.java >> apk-work/java-sources.txt
+          printf "%s\\n" apk-work/ProbeActivity.java apk-work/GraphicsActivity.java apk-work/EngineActivity.java >> apk-work/java-sources.txt
           javac -source 8 -target 8 -classpath "$JAR" -d apk-work/classes @apk-work/java-sources.txt
-          test -f apk-work/classes/org/nocturne/android/probe9/ProbeActivity.class
-          test -f apk-work/classes/org/nocturne/android/probe9/GraphicsActivity.class
+          test -f apk-work/classes/org/nocturne/android/probe10/ProbeActivity.class
+          test -f apk-work/classes/org/nocturne/android/probe10/GraphicsActivity.class
           jar cf apk-work/probe-classes.jar -C apk-work/classes .
           "$BT/d8" --min-api 33 --lib "$JAR" --output apk-work/dex apk-work/probe-classes.jar
           "$BT/aapt2" link -I "$JAR" --manifest apk-work/AndroidManifest.xml -o apk-work/unsigned.apk
