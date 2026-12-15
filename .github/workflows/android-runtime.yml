@@ -1,0 +1,44 @@
+name: Android ARM64 runtime probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [android-port]
+    paths:
+      - '.github/workflows/android-runtime.yml'
+      - 'runtime/**'
+      - 'recomp/**'
+      - 'CMakeLists.txt'
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Configure Android ARM64
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p android-logs
+          sdkmanager 'ndk;28.2.13676358'
+          cmake -S . -B build-android -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release -DPS2_THIN_LTO=OFF -DPS2_WGPU_DIR="$RUNNER_TEMP/no-wgpu" 2>&1 | tee android-logs/configure.log
+      - name: Compile core runtime
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build-android --target ps2runtime --parallel 2 2>&1 | tee android-logs/build.log
+      - name: Upload diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-runtime-logs
+          path: android-logs/
+      - name: Upload compiled runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64-runtime
+          path: build-android/libps2runtime.a
+          if-no-files-found: error
