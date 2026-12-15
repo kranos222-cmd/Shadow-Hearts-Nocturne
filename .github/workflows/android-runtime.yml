@@ -94,9 +94,9 @@ jobs:
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
           cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" apk-work/lib/arm64-v8a/
           cat > apk-work/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe12">
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe13">
             <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
-            <application android:label="Nocturne Probe 12" android:extractNativeLibs="true">
+            <application android:label="Nocturne Probe 13" android:extractNativeLibs="true">
               <activity android:name=".EngineActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".GraphicsActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".ProbeActivity" android:exported="true">
@@ -106,11 +106,35 @@ jobs:
           </manifest>
           EOF
           cat > apk-work/ProbeActivity.java <<'EOF'
-          package org.nocturne.android.probe12;
+          package org.nocturne.android.probe13;
           import android.app.Activity;
           import android.os.Bundle;
           import android.widget.TextView;
           public class ProbeActivity extends Activity {
+            private TextView discStatus;
+            private void pickDisc(int code) {
+              android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+              intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+              intent.setType("*/*");
+              intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+              startActivityForResult(intent,code);
+            }
+            @Override protected void onActivityResult(int request,int result,android.content.Intent data) {
+              super.onActivityResult(request,result,data);
+              if(result!=RESULT_OK || data==null || (request!=101 && request!=102))return;
+              android.net.Uri uri=data.getData();
+              try {
+                getContentResolver().takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try(android.os.ParcelFileDescriptor fd=getContentResolver().openFileDescriptor(uri,"r")) {
+                  if(fd==null)throw new java.io.IOException("No file descriptor");
+                  long size=fd.getStatSize();
+                  String name=uri.toString();
+                  try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)) {if(cursor!=null && cursor.moveToFirst())name=cursor.getString(0);}
+                  getSharedPreferences("discs",0).edit().putString("uri"+request,uri.toString()).putString("name"+request,name).apply();
+                  discStatus.append("\\nDisc "+(request-100)+": "+name+" ("+size+" bytes)");
+                }
+              }catch(Exception e){discStatus.append("\\nDisc access failed: "+e);}
+            }
             @Override public void onCreate(Bundle state) {
               super.onCreate(state);
               TextView view = new TextView(this);
@@ -156,12 +180,26 @@ jobs:
               engine.setText("Test Nocturne engine ABI");
               layout.addView(engine);
               engine.setOnClickListener(v -> startActivity(new android.content.Intent(this, EngineActivity.class)));
-              setContentView(layout);
+              discStatus=new TextView(this);
+              discStatus.setText("Covenant disc selection (read-only test)");
+              layout.addView(discStatus);
+              for(int i=1;i<=2;i++){
+                final int code=100+i;
+                android.widget.Button disc=new android.widget.Button(this);
+                disc.setText("Select Covenant disc "+i);
+                layout.addView(disc);
+                disc.setOnClickListener(v -> pickDisc(code));
+                String saved=getSharedPreferences("discs",0).getString("name"+code,"");
+                if(!saved.isEmpty())discStatus.append("\nSaved disc "+i+": "+saved);
+              }
+              android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+              scroll.addView(layout);
+              setContentView(scroll);
             }
           }
           EOF
           cat > apk-work/EngineActivity.java <<'EOF'
-          package org.nocturne.android.probe12;
+          package org.nocturne.android.probe13;
           public class EngineActivity extends org.libsdl.app.SDLActivity {
             @Override protected String getMainSharedObject() { return getApplicationInfo().nativeLibraryDir + "/libengine_probe.so"; }
             @Override protected String[] getLibraries() { return new String[]{"c++_shared","SDL2","engine_probe"}; }
@@ -205,7 +243,7 @@ jobs:
           EOF
           "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++" -std=c++17 -shared -fPIC apk-work/engine.cpp -I"$RUNNER_TEMP/sdl-install/include/SDL2" -L"$RUNNER_TEMP/sdl-install/lib" -lSDL2 -ldl -o apk-work/lib/arm64-v8a/libengine_probe.so
           cat > apk-work/GraphicsActivity.java <<'EOF'
-          package org.nocturne.android.probe12;
+          package org.nocturne.android.probe13;
           public class GraphicsActivity extends org.libsdl.app.SDLActivity {
             @Override protected String getMainSharedObject() { return getApplicationInfo().nativeLibraryDir + "/libgraphics_probe.so"; }
             @Override protected String[] getLibraries() {
@@ -286,8 +324,8 @@ jobs:
           test -s apk-work/java-sources.txt
           printf "%s\\n" apk-work/ProbeActivity.java apk-work/GraphicsActivity.java apk-work/EngineActivity.java >> apk-work/java-sources.txt
           javac -source 8 -target 8 -classpath "$JAR" -d apk-work/classes @apk-work/java-sources.txt
-          test -f apk-work/classes/org/nocturne/android/probe12/ProbeActivity.class
-          test -f apk-work/classes/org/nocturne/android/probe12/GraphicsActivity.class
+          test -f apk-work/classes/org/nocturne/android/probe13/ProbeActivity.class
+          test -f apk-work/classes/org/nocturne/android/probe13/GraphicsActivity.class
           jar cf apk-work/probe-classes.jar -C apk-work/classes .
           "$BT/d8" --min-api 33 --lib "$JAR" --output apk-work/dex apk-work/probe-classes.jar
           "$BT/aapt2" link -I "$JAR" --manifest apk-work/AndroidManifest.xml -o apk-work/unsigned.apk
