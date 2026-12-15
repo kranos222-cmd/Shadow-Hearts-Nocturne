@@ -72,9 +72,10 @@ jobs:
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
           cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" apk-work/lib/arm64-v8a/
           cat > apk-work/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe3">
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe4">
             <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
-            <application android:label="Nocturne Probe 3" android:extractNativeLibs="true">
+            <application android:label="Nocturne Probe 4" android:extractNativeLibs="true">
+              <activity android:name=".GraphicsActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".ProbeActivity" android:exported="true">
                 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
               </activity>
@@ -82,7 +83,7 @@ jobs:
           </manifest>
           EOF
           cat > apk-work/ProbeActivity.java <<'EOF'
-          package org.nocturne.android.probe3;
+          package org.nocturne.android.probe4;
           import android.app.Activity;
           import android.os.Bundle;
           import android.widget.TextView;
@@ -113,13 +114,80 @@ jobs:
                   }
                 });
               }
+              android.widget.Button graphics = new android.widget.Button(this);
+              graphics.setText("Test Vulkan surface");
+              layout.addView(graphics);
+              graphics.setOnClickListener(v -> startActivity(new android.content.Intent(this, GraphicsActivity.class)));
               setContentView(layout);
             }
           }
           EOF
+          cat > apk-work/GraphicsActivity.java <<'EOF'
+          package org.nocturne.android.probe4;
+          public class GraphicsActivity extends org.libsdl.app.SDLActivity {
+            @Override protected String[] getLibraries() {
+              return new String[]{"c++_shared", "SDL2", "nfg_ps2", "graphics_probe"};
+            }
+          }
+          EOF
+          cat > apk-work/graphics.cpp <<'EOF'
+          #include <SDL.h>
+          #include <SDL_vulkan.h>
+          #include <vulkan/vulkan.h>
+          #include <vector>
+          #include <string>
+          extern "C" __attribute__((visibility("default"))) int SDL_main(int, char**) {
+            if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
+              SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"SDL init failed",SDL_GetError(),nullptr);
+              return 1;
+            }
+            SDL_Window* w = SDL_CreateWindow("Nocturne Vulkan probe",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,640,360,SDL_WINDOW_VULKAN|SDL_WINDOW_FULLSCREEN_DESKTOP);
+            std::string result;
+            VkInstance instance = VK_NULL_HANDLE;
+            VkSurfaceKHR surface = VK_NULL_HANDLE;
+            unsigned count = 0;
+            if (!w) result = SDL_GetError();
+            else if (!SDL_Vulkan_GetInstanceExtensions(w,&count,nullptr)) result = SDL_GetError();
+            else {
+              std::vector<const char*> extensions(count);
+              if (!SDL_Vulkan_GetInstanceExtensions(w,&count,extensions.data())) result = SDL_GetError();
+              else {
+                VkInstanceCreateInfo ci{};
+                ci.sType=VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+                ci.enabledExtensionCount=count;
+                ci.ppEnabledExtensionNames=extensions.data();
+                VkResult rc=vkCreateInstance(&ci,nullptr,&instance);
+                if(rc!=VK_SUCCESS) result="vkCreateInstance failed: "+std::to_string(rc);
+                else if(!SDL_Vulkan_CreateSurface(w,instance,&surface)) result=SDL_GetError();
+                else {
+                  uint32_t n=0;
+                  rc=vkEnumeratePhysicalDevices(instance,&n,nullptr);
+                  result="Vulkan surface created. GPU count: "+std::to_string(n);
+                  if(rc==VK_SUCCESS && n) {
+                    std::vector<VkPhysicalDevice> devices(n);
+                    if(vkEnumeratePhysicalDevices(instance,&n,devices.data())==VK_SUCCESS) {
+                      VkPhysicalDeviceProperties props{};
+                      vkGetPhysicalDeviceProperties(devices[0],&props);
+                      result+=". GPU: "; result+=props.deviceName;
+                    }
+                  }
+                  result+=". No frame rendering tested yet.";
+                }
+              }
+            }
+            SDL_Log("%s",result.c_str());
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION,"Nocturne Vulkan test",result.c_str(),w);
+            if(surface) vkDestroySurfaceKHR(instance,surface,nullptr);
+            if(instance) vkDestroyInstance(instance,nullptr);
+            if(w) SDL_DestroyWindow(w);
+            SDL_Quit();
+            return 0;
+          }
+          EOF
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++" -std=c++17 -shared -fPIC apk-work/graphics.cpp -I"$RUNNER_TEMP/sdl-install/include/SDL2" -L"$RUNNER_TEMP/sdl-install/lib" -lSDL2 -lvulkan -o apk-work/lib/arm64-v8a/libgraphics_probe.so
           find "$RUNNER_TEMP/SDL/android-project/app/src/main/java/org/libsdl/app" -name '*.java' > apk-work/java-sources.txt
           test -s apk-work/java-sources.txt
-          echo apk-work/ProbeActivity.java >> apk-work/java-sources.txt
+          printf "%s\\n" apk-work/ProbeActivity.java apk-work/GraphicsActivity.java >> apk-work/java-sources.txt
           javac -source 8 -target 8 -classpath "$JAR" -d apk-work/classes @apk-work/java-sources.txt
           jar cf apk-work/probe-classes.jar -C apk-work/classes .
           "$BT/d8" --min-api 33 --lib "$JAR" --output apk-work/dex apk-work/probe-classes.jar
