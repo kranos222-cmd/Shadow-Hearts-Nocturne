@@ -27,11 +27,15 @@ jobs:
           cmake --build "$RUNNER_TEMP/sdl-build" --parallel 2
           cmake --install "$RUNNER_TEMP/sdl-build"
       - name: Obtain Android wgpu-native
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/wgpu-android"
-          curl -fsSL https://api.github.com/repos/gfx-rs/wgpu-native/releases/tags/v29.0.1.1 -o "$RUNNER_TEMP/wgpu-release.json"
+          if ! curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/gfx-rs/wgpu-native/releases/tags/v29.0.1.1 -o "$RUNNER_TEMP/wgpu-release.json"; then
+            echo '{"assets":[]}' > "$RUNNER_TEMP/wgpu-release.json"
+          fi
           asset=$(jq -r '[.assets[] | select(.name | test("android.*(aarch64|arm64).*release.*zip"; "i"))][0].browser_download_url // empty' "$RUNNER_TEMP/wgpu-release.json")
           if [ -n "$asset" ]; then
             curl -fL --retry 3 "$asset" -o "$RUNNER_TEMP/wgpu.zip"
