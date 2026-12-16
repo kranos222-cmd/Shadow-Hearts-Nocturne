@@ -113,9 +113,9 @@ jobs:
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
           cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" apk-work/lib/arm64-v8a/
           cat > apk-work/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe16">
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe17">
             <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
-            <application android:label="Nocturne Probe 16" android:extractNativeLibs="true">
+            <application android:label="Nocturne Probe 17" android:extractNativeLibs="true">
               <activity android:name=".EngineActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".GraphicsActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".ProbeActivity" android:exported="true">
@@ -125,7 +125,7 @@ jobs:
           </manifest>
           EOF
           cat > apk-work/ProbeActivity.java <<'EOF'
-          package org.nocturne.android.probe16;
+          package org.nocturne.android.probe17;
           import android.app.Activity;
           import android.os.Bundle;
           import android.widget.TextView;
@@ -193,15 +193,16 @@ jobs:
               super.onActivityResult(request,result,data);
               if(request==103 && result==RESULT_OK && data!=null){
                 try(java.io.InputStream in=getContentResolver().openInputStream(data.getData())){
-                  java.io.File lib=new java.io.File(getFilesDir(),"compiler-test.so");
+                  java.io.File lib=new java.io.File(getFilesDir(),"game.so");
                   if(lib.exists())lib.delete();
                   try(java.io.FileOutputStream out=new java.io.FileOutputStream(lib)){
                     byte[] buf=new byte[8192];int n;long total=0;
-                    while((n=in.read(buf))!=-1){total+=n;if(total>1048576)throw new java.io.IOException("Test module too large");out.write(buf,0,n);}
+                    while((n=in.read(buf))!=-1){total+=n;if(total>268435456)throw new java.io.IOException("Game module too large");out.write(buf,0,n);}
                   }
                   lib.setReadOnly();
+                  System.loadLibrary("c++_shared");
                   System.load(lib.getAbsolutePath());
-                  new android.app.AlertDialog.Builder(this).setTitle("Compiler test").setMessage("ARM64 test library loaded successfully").setPositiveButton("OK",null).show();
+                  new android.app.AlertDialog.Builder(this).setTitle("Compiler test").setMessage("Covenant game.so loaded successfully. Engine ABI compatibility and game boot not yet tested.").setPositiveButton("OK",null).show();
                 }catch(Throwable e){new android.app.AlertDialog.Builder(this).setTitle("Compiler test").setMessage(e.toString()).setPositiveButton("OK",null).show();}
                 return;
               }
@@ -341,7 +342,7 @@ jobs:
                 }).start();
               });
               android.widget.Button compiler=new android.widget.Button(this);
-              compiler.setText("Load compiler test module");
+              compiler.setText("Import and load Covenant game.so");
               layout.addView(compiler);
               compiler.setOnClickListener(v -> {
                 android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
@@ -361,7 +362,7 @@ jobs:
           }
           EOF
           cat > apk-work/EngineActivity.java <<'EOF'
-          package org.nocturne.android.probe16;
+          package org.nocturne.android.probe17;
           public class EngineActivity extends org.libsdl.app.SDLActivity {
             @Override protected String getMainSharedObject() { return getApplicationInfo().nativeLibraryDir + "/libengine_probe.so"; }
             @Override protected String[] getLibraries() { return new String[]{"c++_shared","SDL2","engine_probe"}; }
@@ -405,7 +406,7 @@ jobs:
           EOF
           "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++" -std=c++17 -shared -fPIC apk-work/engine.cpp -I"$RUNNER_TEMP/sdl-install/include/SDL2" -L"$RUNNER_TEMP/sdl-install/lib" -lSDL2 -ldl -o apk-work/lib/arm64-v8a/libengine_probe.so
           cat > apk-work/GraphicsActivity.java <<'EOF'
-          package org.nocturne.android.probe16;
+          package org.nocturne.android.probe17;
           public class GraphicsActivity extends org.libsdl.app.SDLActivity {
             @Override protected String getMainSharedObject() { return getApplicationInfo().nativeLibraryDir + "/libgraphics_probe.so"; }
             @Override protected String[] getLibraries() {
@@ -486,8 +487,8 @@ jobs:
           test -s apk-work/java-sources.txt
           printf "%s\\n" apk-work/ProbeActivity.java apk-work/GraphicsActivity.java apk-work/EngineActivity.java >> apk-work/java-sources.txt
           javac -source 8 -target 8 -classpath "$JAR" -d apk-work/classes @apk-work/java-sources.txt
-          test -f apk-work/classes/org/nocturne/android/probe16/ProbeActivity.class
-          test -f apk-work/classes/org/nocturne/android/probe16/GraphicsActivity.class
+          test -f apk-work/classes/org/nocturne/android/probe17/ProbeActivity.class
+          test -f apk-work/classes/org/nocturne/android/probe17/GraphicsActivity.class
           jar cf apk-work/probe-classes.jar -C apk-work/classes .
           "$BT/d8" --min-api 33 --lib "$JAR" --output apk-work/dex apk-work/probe-classes.jar
           "$BT/aapt2" link -I "$JAR" --manifest apk-work/AndroidManifest.xml -o apk-work/unsigned.apk
