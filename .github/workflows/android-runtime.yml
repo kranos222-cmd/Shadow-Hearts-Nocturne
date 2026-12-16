@@ -113,9 +113,9 @@ jobs:
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
           cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" apk-work/lib/arm64-v8a/
           cat > apk-work/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe18">
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.nocturne.android.probe19">
             <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
-            <application android:label="Nocturne Probe 18" android:extractNativeLibs="true">
+            <application android:label="Nocturne Probe 19" android:extractNativeLibs="true">
               <activity android:name=".EngineActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".GraphicsActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:screenOrientation="landscape"/>
               <activity android:name=".ProbeActivity" android:exported="true">
@@ -125,7 +125,7 @@ jobs:
           </manifest>
           EOF
           cat > apk-work/ProbeActivity.java <<'EOF'
-          package org.nocturne.android.probe18;
+          package org.nocturne.android.probe19;
           import android.app.Activity;
           import android.os.Bundle;
           import android.widget.TextView;
@@ -364,6 +364,18 @@ jobs:
                 }
                 startActivity(new android.content.Intent(this,EngineActivity.class).putExtra("boot",true));
               });
+              android.widget.Button logs=new android.widget.Button(this);
+              logs.setText("View last boot log");layout.addView(logs);
+              logs.setOnClickListener(v -> {
+                StringBuilder msg=new StringBuilder();
+                java.io.File file=new java.io.File(getFilesDir(),"boot.log");
+                try(java.io.RandomAccessFile in=new java.io.RandomAccessFile(file,"r")){
+                  in.seek(Math.max(0,in.length()-12000));String line;while((line=in.readLine())!=null)msg.append(line).append('\n');
+                }catch(Exception ex){msg.append(ex.toString());}
+                android.widget.TextView view=new android.widget.TextView(this);view.setText(msg.toString());view.setTextIsSelectable(true);
+                android.widget.ScrollView sv=new android.widget.ScrollView(this);sv.addView(view);
+                new android.app.AlertDialog.Builder(this).setTitle("Last boot log").setView(sv).setPositiveButton("OK",null).show();
+              });
               android.widget.ScrollView scroll=new android.widget.ScrollView(this);
               scroll.addView(layout);
               setContentView(scroll);
@@ -371,7 +383,7 @@ jobs:
           }
           EOF
           cat > apk-work/EngineActivity.java <<'EOF'
-          package org.nocturne.android.probe18;
+          package org.nocturne.android.probe19;
           public class EngineActivity extends org.libsdl.app.SDLActivity {
             private final java.util.ArrayList<android.os.ParcelFileDescriptor> discs=new java.util.ArrayList<>();
             @Override protected String[] getArguments(){
@@ -416,8 +428,11 @@ jobs:
                 FILE* out=dir?fopen(path.c_str(),"w+"):nullptr;
                 int oldout=dup(1),olderr=dup(2);
                 if(out){dup2(fileno(out),1);dup2(fileno(out),2);setvbuf(stdout,nullptr,_IONBF,0);setvbuf(stderr,nullptr,_IONBF,0);}
+                fprintf(stderr,"Entering engine argc=%d\n",argc);
+                for(int i=0;i<argc;i++)fprintf(stderr,"argv[%d]=%s\n",i,argv[i]);
                 setenv("PS2_EE_LIVE","0",1);setenv("PS2_VU_LIVE","0",1);
                 int rc=entry(argc,argv);
+                fprintf(stderr,"Engine returned %d\n",rc);
                 fflush(stdout);fflush(stderr);dup2(oldout,1);dup2(olderr,2);close(oldout);close(olderr);
                 result="Game engine returned "+std::to_string(rc)+"\n";
                 if(out){fseek(out,0,SEEK_END);long n=ftell(out);fseek(out,n>3500?n-3500:0,SEEK_SET);char buf[512];while(fgets(buf,sizeof(buf),out))result+=buf;fclose(out);}
@@ -447,7 +462,7 @@ jobs:
           EOF
           "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++" -std=c++17 -shared -fPIC apk-work/engine.cpp -I"$RUNNER_TEMP/sdl-install/include/SDL2" -L"$RUNNER_TEMP/sdl-install/lib" -lSDL2 -ldl -o apk-work/lib/arm64-v8a/libengine_probe.so
           cat > apk-work/GraphicsActivity.java <<'EOF'
-          package org.nocturne.android.probe18;
+          package org.nocturne.android.probe19;
           public class GraphicsActivity extends org.libsdl.app.SDLActivity {
             @Override protected String getMainSharedObject() { return getApplicationInfo().nativeLibraryDir + "/libgraphics_probe.so"; }
             @Override protected String[] getLibraries() {
@@ -528,8 +543,8 @@ jobs:
           test -s apk-work/java-sources.txt
           printf "%s\\n" apk-work/ProbeActivity.java apk-work/GraphicsActivity.java apk-work/EngineActivity.java >> apk-work/java-sources.txt
           javac -source 8 -target 8 -classpath "$JAR" -d apk-work/classes @apk-work/java-sources.txt
-          test -f apk-work/classes/org/nocturne/android/probe18/ProbeActivity.class
-          test -f apk-work/classes/org/nocturne/android/probe18/GraphicsActivity.class
+          test -f apk-work/classes/org/nocturne/android/probe19/ProbeActivity.class
+          test -f apk-work/classes/org/nocturne/android/probe19/GraphicsActivity.class
           jar cf apk-work/probe-classes.jar -C apk-work/classes .
           "$BT/d8" --min-api 33 --lib "$JAR" --output apk-work/dex apk-work/probe-classes.jar
           "$BT/aapt2" link -I "$JAR" --manifest apk-work/AndroidManifest.xml -o apk-work/unsigned.apk
