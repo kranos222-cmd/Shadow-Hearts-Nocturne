@@ -372,8 +372,8 @@ jobs:
                 try(java.io.RandomAccessFile in=new java.io.RandomAccessFile(file,"r")){
                   in.seek(Math.max(0,in.length()-12000));String line;while((line=in.readLine())!=null)msg.append(line).append('\n');
                 }catch(Exception ex){msg.append(ex.toString());}
-                android.widget.TextView view=new android.widget.TextView(this);view.setText(msg.toString());view.setTextIsSelectable(true);
-                android.widget.ScrollView sv=new android.widget.ScrollView(this);sv.addView(view);
+                android.widget.TextView bootLogView=new android.widget.TextView(this);bootLogView.setText(msg.toString());bootLogView.setTextIsSelectable(true);
+                android.widget.ScrollView sv=new android.widget.ScrollView(this);sv.addView(bootLogView);
                 new android.app.AlertDialog.Builder(this).setTitle("Last boot log").setView(sv).setPositiveButton("OK",null).show();
               });
               android.widget.ScrollView scroll=new android.widget.ScrollView(this);
